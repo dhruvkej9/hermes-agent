@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import errno
 import hashlib
+import inspect
 import itertools
 import json
 from contextlib import contextmanager, nullcontext, suppress
@@ -153,9 +154,8 @@ def _session_row(session, entry=None) -> dict[str, Any]:
 
 
 async def _call_verifier(verifier, *args, **kwargs):
-    """Await a sync-or-async verifier; sync ones may do blocking network I/O (signing-cert / JWKS
-    fetches), so they run off the loop."""
-    if asyncio.iscoroutinefunction(verifier):
+    """Await a sync-or-async verifier; sync ones may block on signing-cert / JWKS fetches, so run off the loop."""
+    if inspect.iscoroutinefunction(verifier):
         return await verifier(*args, **kwargs)
     return await asyncio.to_thread(verifier, *args, **kwargs)
 
