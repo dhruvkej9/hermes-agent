@@ -2362,14 +2362,11 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
     async def _flush_text_batch(self, key: TextBatchKey) -> None:
         """Wait for the quiet period, then dispatch the batch for ``key``.
 
-        Two races share this body. (1) ``_enqueue_text_event`` cancels the prior flush task
-        on each new chunk; when ``Task.cancel()`` lands after ``sleep()`` already completed,
-        CancelledError is delivered at the *next* await — after a superseded task would have
-        popped the event, so the successor finds nothing and the message is lost. The identity
-        check therefore runs synchronously between the sleep and the pop. (2) A cancel that
-        lands while the dispatch is in flight would abort the agent turn (#12444), so the
-        dispatch is shielded and the outer CancelledError swallowed."""
-        current_task = asyncio.current_task()
+        (1) ``_enqueue_text_event`` cancels the prior flush on each chunk; a cancel landing after ``sleep()``
+        completed is delivered at the *next* await, when a superseded task would already have popped (lost)
+        the event, so the identity check runs synchronously between the sleep and the pop. (2) A cancel during
+        dispatch would abort the turn (#12444): shield it and swallow the outer CancelledError."""
+        current_task, event = asyncio.current_task(), None
         try:
             await asyncio.sleep(self._text_batch_delay_for(self._pending_text_batches.get(key)))
             owner = self._pending_text_batch_tasks.get(key)
@@ -2382,6 +2379,9 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
             await asyncio.shield(self._dispatch_text_batch(event))
         except asyncio.CancelledError:
             pass
+        except Exception as exc:  # nobody awaits this task: report here or the user hears nothing
+            logger.error("[%s] Text batch %s dispatch failed: %s", self.name, hash_for_log(key), exc, exc_info=True)
+            await (self._notify_turn_error(event, exc) if event is not None else asyncio.sleep(0))
         finally:
             if self._pending_text_batch_tasks.get(key) is current_task:
                 self._pending_text_batch_tasks.pop(key, None)
