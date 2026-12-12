@@ -13,6 +13,7 @@ import re
 from typing import Any, Dict, Optional
 
 from agent.provider_projection import splice_provider_projection
+from agent.dsml_recovery import recover_dsml_tool_calls
 from agent.think_scrubber import THINK_TAG_NAMES
 from agent.trajectory import has_incomplete_scratchpad
 from agent.turn_truncation import (
@@ -175,6 +176,10 @@ def normalize_model_response(
     """Normalize ``response`` into ``assistant_message`` (str content, never dict/list) and run
     the post-response hooks and continuation guards, in the original order."""
     assistant_message = normalize_response_for_agent(agent, response)
+    # Providers on OpenAI-compatible gateways sometimes leak their DSML tool-call markup as
+    # plain content. Recover it into real tool calls (and strip the residue) before any guard
+    # below reads ``finish_reason``.
+    assistant_message = recover_dsml_tool_calls(agent, assistant_message)
     # A request-local recovery hint has now been consumed. Clear it before any
     # response guard can continue; another empty response may queue a fresh hint.
     agent._empty_response_retry_hint = None
