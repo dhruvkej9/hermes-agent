@@ -1197,18 +1197,18 @@ def _by_transport(c: _Ctx) -> Optional[Verdict]:
 
 def _by_status(c: _Ctx) -> Optional[Verdict]:
     """HTTP status code with message-aware refinement (unlisted 4xx/5xx → generic)."""
-    status = c.status_code
-    if status is None:
+    if (status := c.status_code) is None:
         return None
     default = _V_FORMAT_ERROR if 400 <= status < 500 else _V_SERVER_ERROR if 500 <= status < 600 else None
     return _STATUS_HANDLERS[status](c) if status in _STATUS_HANDLERS else default
 
 
 # Stage order: plugin hooks → the provider's own profile hook → provider-specific special cases →
-# HTTP status → MoA shapes → structured error code → message patterns → SSL → disconnect +
-# large session → transport types → bare stream error type → unknown (retryable with backoff).
+# HTTP status → MoA shapes → non-JSON 200 body (the SDK raises a bare JSONDecodeError) → structured error code →
+# message patterns → SSL → disconnect + large session → transport types → bare stream error type → unknown (retryable).
 _STAGES: Sequence[Callable[[_Ctx], Optional[Verdict]]] = (
     _plugin_verdict, _profile_verdict, _provider_special_cases, _by_status, _moa_special_cases,
+    lambda c: _v(_R.incomplete_response, should_fallback=True) if isinstance(c.error, json.JSONDecodeError) else None,
     _by_error_code, _by_message, _by_transport, lambda c: _by_error_code(c, last_resort=True),
 )
 
