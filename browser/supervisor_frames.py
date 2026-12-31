@@ -47,6 +47,8 @@ class FrameInfo:
 class FrameTrackingMixin:
     """Frame-tree bookkeeping for ``CDPSupervisor`` (event handlers run on its loop)."""
 
+    _spawn: Callable[..., asyncio.Future]  # provided by CDPSupervisor
+
     async def _enable_page_domains(self, session_id: Optional[str], *, timeout: float) -> None:
         """Page.enable + Runtime.enable + nested auto-attach on one session."""
         await self._cdp("Page.enable", session_id=session_id, timeout=timeout)
@@ -112,7 +114,7 @@ class FrameTrackingMixin:
                 )
         # Enable child domains off-loop: awaiting the replies here would deadlock
         # because only the reader can resolve those Futures.
-        asyncio.create_task(self._enable_child_domains(sid))
+        self._spawn(self._enable_child_domains(sid))
 
     async def _enable_child_domains(self, sid: str) -> None:
         """Enable Page+Runtime (+nested setAutoAttach) and the dialog bridge on a child session."""

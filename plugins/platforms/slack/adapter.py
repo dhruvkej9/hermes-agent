@@ -37,6 +37,7 @@ _checkout_root = _Path(__file__).resolve().parents[3]
 if str(_checkout_root) not in sys.path:
     sys.path.append(str(_checkout_root))
 
+from agent.async_utils import hold_task
 from agent.compaction.stubs import ELISION_MARKER_MAX_LEN, elide
 from agent.i18n import t
 from agent.retry_utils import parse_retry_after_seconds
@@ -1418,11 +1419,10 @@ class SlackAdapter(SlackNativeStopMixin, SlackSocketLifecycleMixin, SlackVaultCo
             logger.warning("[Slack] Socket Mode task exited with error: %s", exc, exc_info=exc)
         else:
             logger.warning("[Slack] Socket Mode task exited unexpectedly")
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            return
-        loop.create_task(self._restart_socket_mode("socket task exited"))
+        with contextlib.suppress(RuntimeError):  # no running loop
+            # Not _background_tasks: disconnect() cancels those.
+            hold_task(asyncio.get_running_loop().create_task(self._restart_socket_mode("socket task exited")),
+                      self._lazy_attr("_socket_restart_tasks", set))
 
     def _describe_slack_api_error(
         self, response: Any, *, file_obj: Optional[dict[str, Any]] = None) -> Optional[str]:

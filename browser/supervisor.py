@@ -20,6 +20,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple, TYPE_CHECKING
 
+from agent.async_utils import hold_task
 from browser.supervisor_dialogs import (
     DEFAULT_DIALOG_POLICY, DEFAULT_DIALOG_TIMEOUT_S, RECENT_DIALOGS_MAX, _VALID_POLICIES, DialogRecord,
     DialogSupervisionMixin, PendingDialog,
@@ -139,6 +140,12 @@ class CDPSupervisor(DialogSupervisionMixin, FrameTrackingMixin):
         # Dialog auto-dismiss watchdog handles (per dialog id) + id generator.
         self._dialog_watchdogs: dict[str, asyncio.TimerHandle] = {}
         self._dialog_seq = 0
+        # Strong refs for fire-and-forget loop tasks; the loop itself only holds them weakly.
+        self._side_tasks: set[asyncio.Task] = set()
+
+    def _spawn(self, coro) -> asyncio.Future:
+        """Run a coroutine on the supervisor loop as a task kept alive until it finishes."""
+        return hold_task(asyncio.create_task(coro), self._side_tasks)
 
     # ── Public sync API ──────────────────────────────────────────────────────
 

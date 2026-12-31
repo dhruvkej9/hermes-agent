@@ -29,6 +29,7 @@ from gateway.runtime_footer import footer_onto_photo_caption, send_footer_unless
 from gateway.platforms.session_model import _SessionModelSettingsMixin
 from utils import normalize_proxy_url, unlink_files_older_than
 from agent.file_safety import is_project_env_basename
+from agent.async_utils import hold_task
 from agent.i18n import t
 from agent.retry_utils import jittered_backoff
 from agent.proxy_bypass import first_proxy_env_value, should_bypass_proxy as _should_bypass_proxy
@@ -2530,10 +2531,9 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
                 logger.debug("[%s] Ephemeral delete failed for %s/%s: %s", self.name, chat_id, message_id, e)
         coro = _run_delete()
         try:
-            asyncio.create_task(coro)
+            hold_task(asyncio.create_task(coro), _lazy_attr(self, "_background_tasks", set))
         except RuntimeError:
-            # No running loop (unit tests): close the coroutine to avoid a never-awaited warning.
-            coro.close()
+            coro.close()  # no running loop (unit tests): avoids a never-awaited warning
 
     # ── ``_format_exec_approval`` templates; adapters override only the MARKUP (bold, HTML,
     # fences) — the words come from ``gateway.platforms.base_exec_approval`` so every surface

@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
+from agent.async_utils import hold_task
 from agent.turn_lineage import TURN_LINEAGE_ENV
 from gateway.action_handoff import bind_restart_record
 from gateway.config import GatewayConfig
@@ -228,6 +229,9 @@ def _start_gateway_make_shutdown_signal_handler(runner, _signal_initiated_shutdo
     from gateway.run import (_best_effort, _hermes_home, asyncio, logger, signal)
     planned_stop_seen = [False]
     planned_restart = [False]  # the CLI's stop + start: drain as a restart, so clients and chats read one
+    # The loop holds tasks only weakly; keep each stop task until it ends. Not runner._background_tasks,
+    # which stop() itself cancels.
+    stop_tasks: set = set()
 
     def shutdown_signal_handler(received_signal=None):
         # Planned --replace takeover (sibling marked this PID): exit 0 so systemd won't revive us.
@@ -292,7 +296,8 @@ def _start_gateway_make_shutdown_signal_handler(runner, _signal_initiated_shutdo
             # here, and a sibling-driven --replace takeover is not launchd-timed either, so both
             # keep the configured drain. _stop_impl uses this to cap the drain to the live budget.
             runner._stop_requested_by_signal = True
-        asyncio.create_task(runner.stop(restart=True) if planned_stop and planned_restart[0] else runner.stop())
+        hold_task(asyncio.create_task(
+            runner.stop(restart=True) if planned_stop and planned_restart[0] else runner.stop()), stop_tasks)
     return shutdown_signal_handler
 
 

@@ -34,6 +34,7 @@ else:
         HTTPX_AVAILABLE = False
         httpx = None
 
+from agent.async_utils import hold_task
 from gateway.config import Platform, PlatformConfig
 from gateway.platforms._shared import coerce_port as _coerce_port
 from gateway.platforms._shared import (
@@ -847,7 +848,9 @@ class PhotonAdapter(BasePlatformAdapter):
         ``disconnect()``, which cancels those very tasks (via its own wrapper task, so the
         ``current_task()`` guard can't help) — the CancelledError would kill the notifier
         mid-handoff: no log, no reconnect. A fresh task can be cancelled freely."""
-        asyncio.create_task(self._notify_fatal_error_logged())
+        # Own set, not _background_tasks: disconnect() cancels those.
+        hold_task(asyncio.create_task(self._notify_fatal_error_logged()),
+                  self.__dict__.setdefault("_fatal_notify_tasks", set()))
 
     async def _notify_fatal_error_logged(self) -> None:
         try:

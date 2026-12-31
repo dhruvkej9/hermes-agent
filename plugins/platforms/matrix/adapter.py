@@ -46,6 +46,7 @@ from html import escape as _html_escape, unescape as _html_unescape
 from pathlib import Path
 from typing import Any, Dict, Optional, Set
 
+from agent.async_utils import hold_task
 from agent.i18n import t
 from gateway.platforms.base import approval_expired_text, approval_kind_scope, ea_t
 from agent.secret_scope import get_secret
@@ -2558,13 +2559,12 @@ class MatrixAdapter(BasePlatformAdapter):
                 logger.debug("Matrix: failed to redact model picker reaction %s: %s", emoji, exc)
 
     def _background_read_receipt(self, room_id: str, event_id: str) -> None:
-
         async def _send() -> None:
             try:
                 await self.send_read_receipt(room_id, event_id)
             except Exception as exc:  # pragma: no cover — defensive
                 logger.debug("Matrix: background read receipt failed: %s", exc)
-        asyncio.ensure_future(_send())
+        hold_task(asyncio.ensure_future(_send()), self._background_tasks)
 
     async def send_read_receipt(self, room_id: str, event_id: str) -> bool:
         if not self._client:

@@ -22,6 +22,7 @@ from urllib.parse import quote, unquote
 from hermes_cli._subprocess_compat import windows_hide_flags
 from hermes_cli.process_identity import own_process_groups, register_child, release_process_group_once_empty
 
+from agent.async_utils import hold_task
 from agent.lsp.protocol import (
     ERROR_CONTENT_MODIFIED, ERROR_METHOD_NOT_FOUND, LSPProtocolError, LSPRequestError, classify_message,
     encode_message, make_error_response, make_notification, make_request, make_response, read_message,
@@ -187,6 +188,8 @@ class LSPClient:
         self._cleanup_lock = asyncio.Lock()
         self._next_id: int = 0
         self._pending: dict[int, asyncio.Future] = {}
+        # Handlers for server requests; held here because the loop keeps tasks only weakly.
+        self._request_tasks: set[asyncio.Task] = set()
 
         # Server → client requests; anything else gets method-not-found.  Capability (un)registration
         # and diagnostic refresh are acknowledged but not acted on: we re-pull on every touch anyway.
@@ -360,7 +363,7 @@ class LSPClient:
         if kind == "response":
             self._dispatch_response(key, msg)
         elif kind == "request":
-            asyncio.create_task(self._dispatch_request(key, msg))
+            hold_task(asyncio.create_task(self._dispatch_request(key, msg)), self._request_tasks)
         elif kind == "notification":
             self._dispatch_notification(key, msg)
         else:

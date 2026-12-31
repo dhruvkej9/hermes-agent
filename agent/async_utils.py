@@ -48,3 +48,11 @@ def consume_detached_task_result(task: asyncio.Future[Any]) -> None:
         task.exception()
     except (asyncio.CancelledError, Exception):
         pass
+
+
+def hold_task(task: asyncio.Future[Any], held: set) -> asyncio.Future[Any]:
+    """Keep ``task`` in ``held`` until it finishes: the event loop references tasks only weakly,
+    so a fire-and-forget one can be garbage-collected mid-run."""
+    held.add(task)
+    task.add_done_callback(held.discard)
+    return task

@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, parse_qsl, quote, urlencode, urlsplit, urluns
 
 import httpx
 
+from agent.async_utils import hold_task
 from gateway.config import Platform, PlatformConfig
 from gateway.platforms._shared import extra_or_secret as _extra_or_secret, get_scoped_secret as _get_scoped_secret
 from gateway.platforms._shared import config_connected_extra
@@ -761,7 +762,7 @@ class BlueBubblesAdapter(BasePlatformAdapter):
         # own Apple ID, so a "Read" to a stranger comes from the owner (#149024).
         if (self.send_read_receipts and session_chat_id
                 and self._is_sender_authorized(sender, chat_type, session_chat_id) is True):
-            asyncio.create_task(self.mark_read(session_chat_id))
+            hold_task(asyncio.create_task(self.mark_read(session_chat_id)), self._background_tasks)
         return _ok()
 
 

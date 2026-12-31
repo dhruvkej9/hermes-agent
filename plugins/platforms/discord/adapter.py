@@ -27,7 +27,7 @@ from contextlib import nullcontext, suppress
 from typing import Callable, Dict, List, Optional, Any, Tuple
 from urllib.parse import quote, urljoin
 
-from agent.async_utils import (consume_detached_task_result as _consume_background_task_result)
+from agent.async_utils import (consume_detached_task_result as _consume_background_task_result, hold_task)
 from agent.display import ToolPreview
 from agent.i18n import get_language, t
 from gateway.platforms.base import ea_t
@@ -890,7 +890,8 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
                     "[%s] Failed to notify gateway supervisor about Discord task exit: %s",
                     self.name, notify_exc, exc_info=True,
                 )
-        asyncio.create_task(_notify())
+        # Not _background_tasks: the gateway answers with disconnect(), which cancels those.
+        hold_task(asyncio.create_task(_notify()), self.__dict__.setdefault("_fatal_notify_tasks", set()))
 
     async def connect(self, *, is_reconnect: bool = False) -> bool:
         """Connect to Discord and start receiving events."""
@@ -3524,9 +3525,8 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
             logger.debug("[Discord] Could not send unauthorized ephemeral: %s", e)
         # Fire-and-forget: don't block the interaction handler on Telegram I/O.
         try:
-            asyncio.create_task(self._notify_unauthorized_slash(
-                user_name, user_id, chan_id, guild_id, command_text, reason,
-            ))
+            hold_task(asyncio.create_task(self._notify_unauthorized_slash(
+                user_name, user_id, chan_id, guild_id, command_text, reason)), self._background_tasks)
         except Exception as e:
             logger.debug("[Discord] Could not schedule admin notify task: %s", e)
         return False

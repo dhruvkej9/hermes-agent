@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from urllib.parse import quote as _urlquote
 
+from agent.async_utils import hold_task
 from agent.context_references import inert_references
 from agent.i18n import t
 from gateway.platforms._shared import (
@@ -573,7 +574,7 @@ class LineAdapter(BasePlatformAdapter):
         else:
             text = f"[unsupported message type: {msg_type}]"
         if chat_type == "dm" and self._client:  # best-effort typing indicator (DM only)
-            asyncio.create_task(self._client.loading(chat_id))
+            hold_task(asyncio.create_task(self._client.loading(chat_id)), self._background_tasks)
         source_obj = self.build_source(
             chat_id=chat_id, chat_type=chat_type, user_id=user_id, user_name=user_id, chat_name=chat_id,
             message_id=message_id)
