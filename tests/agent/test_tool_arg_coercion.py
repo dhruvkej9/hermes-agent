@@ -397,3 +397,10 @@ class TestUnparseableContainerStringNotWrapped:
         with patch("tools.arg_coercion.registry.get_schema", return_value=self._todos_schema()):
             result = coerce_tool_args("test_tool", {"todos": "single task"})
         assert result["todos"] == ["single task"]
+
+    def test_array_string_with_raw_newline_in_a_value_is_parsed(self):
+        # Models often JSON-encode an array but leave multi-line content unescaped.
+        raw = '[{"id": "1", "content": "line one\nline two"}]'  # a real newline, not \\n
+        with patch("tools.arg_coercion.registry.get_schema", return_value=self._todos_schema()):
+            result = coerce_tool_args("test_tool", {"todos": raw})
+        assert result["todos"] == [{"id": "1", "content": "line one\nline two"}]
