@@ -37,6 +37,7 @@ import { createOutboundIdTracker } from './outbound_ids.js';
 import { classifyOwnerMessageGate } from './owner_message_gate.js';
 import { bridgeAuthProof, createBridgeAuthMiddleware } from './bridge_auth.js';
 import { installStatusAck } from './status_ack.js';
+import { createPresencePulse, PULSE_CHECK_MS } from './presence_pulse.js';
 import { createDecryptHealth, REPAIR_HINT } from './session_health.js';
 import {
   addMentions,
@@ -469,6 +470,7 @@ const selectWAVersion = createVersionSelector({
   fallback: DEFAULT_CONNECTION_CONFIG.version,
 });
 const closeBackoff = createCloseBackoff();
+const presencePulse = createPresencePulse();
 // What the current socket presented, for close messages and /health.
 let waVersion = { version: null, source: 'not connected yet' };
 let versionRefusals = 0;
@@ -607,6 +609,8 @@ async function startSocket() {
         }
         // Give Baileys a moment to flush creds, then exit cleanly
         setTimeout(() => process.exit(0), 2000);
+      } else {
+        presencePulse(sock);
       }
     }
   });
@@ -1368,6 +1372,7 @@ if (PAIR_ONLY) {
     }
     console.log();
     scheduleReconnect(0);
+    setInterval(() => { if (connectionState === 'connected') presencePulse(sock); }, PULSE_CHECK_MS);
   });
   // Without this handler an EADDRINUSE (an old bridge that has not released the port yet) crashes
   // with a bare stack trace; the adapter's reconnect loop retried blind. Fail loudly and fast.
