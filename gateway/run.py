@@ -3725,8 +3725,7 @@ class GatewayRunner(
         29 min trips the watchdog before the first call; interrupt-recursive turns keep it so stuck-turn
         idle time accumulates to the 30-min timeout.
 
-        ``_last_activity_ts``, ``_last_activity_desc``, and ``_last_activity_provenance`` are only reset for
-        fresh external turns (depth 0); they are a semantic triple - description and provenance describe the
+        The three are only reset for fresh external turns (depth 0): description and provenance describe the
         activity *at* ts, so updating one without the others would make get_activity_summary() misleading.
         See #15654, #9051.
         """
@@ -3740,6 +3739,7 @@ class GatewayRunner(
             if hasattr(agent, "_last_flushed_db_idx"):
                 agent._last_flushed_db_idx = 0
         agent._api_call_count = 0
+        agent.drop_spent_follow_up()
 
     def _profile_name_for_source(
         self, source: SessionSource, adapter_profile: Optional[str] = None,

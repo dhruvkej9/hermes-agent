@@ -509,6 +509,7 @@ def _reset_interrupt_flags(agent, *, preserve_redirect: bool) -> None:
     agent._interrupt_message = agent._tool_interrupt_reason = None
     getattr(agent, "_hard_interrupt_requested", threading.Event()).clear()
     if not preserve_redirect:
+        agent._awaiting_first_request = False
         agent._pending_redirect = None
         vars(agent).pop("_pending_redirect_parts", None)
 
@@ -544,6 +545,9 @@ def _drop_pending_steers(agent) -> None:
 
 class InterruptControlMixin:
     """interrupt()/hard_interrupt()/clear_interrupt()/steer()/redirect() (see module docstring)."""
+
+    # The turn is set up but has sent no model request yet, so a redirect can join it with nothing to cancel.
+    _awaiting_first_request = False
 
     _tool_interrupt_reason: Optional[str]  # cleared by _reset_interrupt_flags; declared for the type checker
 
@@ -692,6 +696,17 @@ class InterruptControlMixin:
             _drop_pending_steers(self)
         return True
 
+    def drop_spent_follow_up(self) -> None:
+        """Before a reused agent's next turn: drop the interrupt of a message that arrived as the last turn was
+        ending. Nothing was left to stop, and that message is the next turn: it must not abort itself. A Stop
+        and a system producer's interrupt stay set."""
+        with _ic_lock(self, "_pending_redirect_lock"):
+            hard = _hard_stop_event(self)
+            if not self._interrupt_requested or (hard is not None and hard.is_set()) or interrupt_issuer(self):
+                return
+            _reset_interrupt_flags(self, preserve_redirect=False)
+            _clear_interrupt_signals(self)
+
     def _settle_turn_end_steer(self) -> TurnEndSettlement:
         """Turn end: read the user's Stop, take the leftover steer and clear the interrupt as ONE step under
         the lock ``interrupt()`` publishes with. A Stop published first drops the steer (ticketed ones stay
@@ -737,7 +752,8 @@ class InterruptControlMixin:
         """Redirect the active turn without converting it into a new task: during a model request only that
         request is cancelled (completed messages kept, partial reasoning becomes assistant context, the
         correction is appended as a real user message, the loop retries); during tool execution it degrades
-        to ``steer()``; Codex app-server uses native ``turn/steer``. False when no live turn / empty text."""
+        to ``steer()``; before the turn's first request it joins that request, with nothing to cancel; Codex
+        app-server uses native ``turn/steer``. False when no live turn / empty text."""
         if not text or not text.strip():
             return False
         cleaned = text.strip()
@@ -789,7 +805,8 @@ class InterruptControlMixin:
 
         _model_active = getattr(self, "_model_request_active", None)
         with _ic_lock(self, "_pending_redirect_lock"):
-            if _model_active is None or not _model_active.is_set():
+            before_request = self._awaiting_first_request
+            if not before_request and (_model_active is None or not _model_active.is_set()):
                 return False  # response completed before we got the lock: surface queues a new turn
             existing = _ic_slot(self, "_pending_redirect_lock", "_pending_redirect")
             if self._interrupt_requested and not existing:
@@ -802,9 +819,11 @@ class InterruptControlMixin:
             if ticket is not None:
                 with _ic_lock(self, "_pending_steer_lock"):
                     _steer_fates(self)[ticket] = False
+            self._turn_user_intervened = self._turn_user_steered = True
+            if before_request:
+                return True  # the first iteration takes it, or the first response's crossing check does
             self._interrupt_requested = True
             self._interrupt_message = None
-            self._turn_user_intervened = self._turn_user_steered = True
 
         # Interrupt only the model request — no fan-out to tool workers / child agents as interrupt() does.
         _execution_thread_id = getattr(self, "_execution_thread_id", None)

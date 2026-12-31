@@ -140,6 +140,20 @@ class TestActiveTurnRedirect:
         assert agent._interrupt_requested is True
         assert agent._interrupt_message is None
 
+    def test_before_the_first_request_it_joins_the_turn_without_an_interrupt(self):
+        agent = _bare_agent()
+        agent._awaiting_first_request = True
+
+        assert agent.redirect("and use Postgres") is True
+        assert agent._pending_redirect == "and use Postgres"
+        assert agent._interrupt_requested is False
+
+    def test_a_turn_that_ended_without_a_request_takes_no_redirect(self):
+        agent = _bare_agent()
+        agent._awaiting_first_request = True
+        agent.clear_interrupt()
+        assert agent.redirect("too late") is False
+
     def test_multiple_redirects_preserve_message_boundaries(self):
         agent = _bare_agent()
         agent._model_request_active.set()

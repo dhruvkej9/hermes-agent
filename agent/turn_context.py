@@ -1205,6 +1205,7 @@ def _bind_interrupt_scope(agent: Any) -> None:
         agent._interrupt_message = None
         agent._tool_interrupt_reason = None
     agent._interrupt_thread_signal_pending = False
+    agent._awaiting_first_request = True
 
 
 def _memory_query_text(original_user_message: Any) -> str:

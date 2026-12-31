@@ -796,6 +796,35 @@ class TestRunConversation:
         )
         assert isinstance(result["messages"][-1]["timestamp"], float)
 
+    def test_follow_up_before_the_first_request_is_answered_with_the_message_it_follows(self, agent):
+        """The gateway redirects a busy message, and interrupts only when that is refused."""
+        self._setup_agent(agent)
+        requests, begin = [], agent._checkpoint_mgr.new_turn
+
+        def _busy_message_during_setup(*_a, **_k):
+            if not requests and not agent._pending_redirect:
+                if not agent.redirect("second question"):
+                    agent.interrupt("second question")
+            return begin()
+
+        def _answer(api_kwargs):
+            requests.append(api_kwargs)
+            return _mock_response(content="Both answers.", finish_reason="stop")
+
+        with (
+            patch.object(agent._checkpoint_mgr, "new_turn", side_effect=_busy_message_during_setup),
+            patch.object(agent, "_interruptible_api_call", side_effect=_answer),
+            patch.object(agent, "_persist_session"),
+            patch.object(agent, "_save_trajectory"),
+            patch.object(agent, "_cleanup_task_resources"),
+        ):
+            result = agent.run_conversation("first question")
+
+        assert result["interrupted"] is False
+        assert result["final_response"] == "Both answers."
+        asked = [m["content"] for m in requests[-1]["messages"] if m["role"] == "user"]
+        assert "first question" in asked[-2] and asked[-1].endswith("second question")
+
     def test_redirect_during_thinking_retries_same_turn_with_context(self, agent):
         """A corrective follow-up does not end the turn, and displayed reasoning
         never re-enters the transcript (classifier-poisoning guard)."""
